@@ -37,6 +37,15 @@ docker compose up -d --build
 Caddy obtiene el certificado HTTPS solo. Las plataformas que solo publican HTTP (Vercel,
 Netlify, Render) no sirven, porque el video usa el puerto 44444.
 
+### En Google Cloud
+
+Desde [Cloud Shell](https://shell.cloud.google.com), con un proyecto que tenga facturación activa:
+
+```sh
+./deploy-gcp.sh          # crea el servidor, con HTTPS y sin comprar dominio
+./deploy-gcp.sh borrar   # lo elimina todo y deja de cobrar
+```
+
 ### Guion para la prueba de campo
 
 1. Crea el evento y guarda la dirección del panel: es la única forma de volver a él.
