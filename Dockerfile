@@ -1,4 +1,5 @@
-FROM node:22-slim
+# Debian 13: el binario de mediasoup para kernel 7 exige glibc 2.38 o superior.
+FROM node:22-trixie-slim
 WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci
