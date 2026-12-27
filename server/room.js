@@ -1,6 +1,6 @@
 // Una sala por evento activo: conecta cámaras y espectadores a través del SFU.
 import { randomUUID } from 'node:crypto';
-import { sameKey, cleanText } from './store.js';
+import { sameKey, cleanText, parseSpot } from './store.js';
 
 export const MEDIA_CODECS = [
   { kind: 'audio', mimeType: 'audio/opus', clockRate: 48000, channels: 2 },
@@ -9,7 +9,10 @@ export const MEDIA_CODECS = [
 ];
 
 const LOW = { spatialLayer: 0, temporalLayer: 2 };
+const MID = { spatialLayer: 1, temporalLayer: 2 };
 const HIGH = { spatialLayer: 2, temporalLayer: 2 };
+
+const describe = ({ id, name, pos, delay }) => ({ id, name, pos, delay });
 
 class Peer {
   constructor(socket, role, session, name) {
@@ -18,8 +21,21 @@ class Peer {
     this.producers = new Map(); // kind -> producer
     this.consumers = new Map(); // id -> { consumer, cameraId }
     this.mainId = null;
+    this.nearby = new Set(); // cámaras vecinas a la principal
+    this.restId = null; // última cámara en la que se detuvo
+    this.delay = 0; // ms que tarda una cámara en llegar al servidor
     this.joinedAt = Date.now();
     this.lastComment = 0;
+  }
+
+  /** Calidad y sonido según lo cerca que esté una cámara de verse. */
+  async tune({ consumer, cameraId, ready }) {
+    const isMain = cameraId === this.mainId;
+    const isNearby = this.nearby.has(cameraId);
+    if (consumer.kind === 'video') await consumer.setPreferredLayers(isMain ? HIGH : isNearby ? MID : LOW);
+    if (!ready) return;
+    if (consumer.kind === 'video' || isMain || isNearby) await consumer.resume();
+    else await consumer.pause();
   }
 
   send(event, data) {
@@ -54,13 +70,15 @@ export class Room {
     this.broadcast('audience', { viewers: viewers.length });
   }
 
-  join(socket, { role, key, session, name } = {}) {
+  join(socket, { role, key, session, name, pos } = {}) {
     if (this.event.endedAt) throw new Error('Este evento ya terminó');
     if (!['viewer', 'camera', 'host'].includes(role)) throw new Error('Rol no válido');
     if (typeof session !== 'string' || !/^[\w-]{16,64}$/.test(session)) throw new Error('Sesión no válida');
     if (role === 'camera' && !sameKey(key, this.event.camKey)) throw new Error('El enlace de cámara no es válido');
     if (role === 'host' && !sameKey(key, this.event.hostKey)) throw new Error('El enlace del organizador no es válido');
     if (role === 'camera' && this.event.banned.includes(session)) throw new Error('El organizador retiró esta cámara');
+
+    const spot = role === 'camera' ? parseSpot(pos) : null;
 
     // Un teléfono que reconecta reemplaza a su conexión anterior, aún sin vencer.
     for (const old of this.peers.values()) {
@@ -74,16 +92,18 @@ export class Room {
     if (role === 'viewer' && count >= this.limits.viewers) throw new Error('El evento está lleno');
 
     const peer = new Peer(socket, role, session, cleanText(name, 30) || 'Cámara');
+    peer.pos = spot;
     this.peers.set(peer.id, peer);
     if (role === 'viewer') this.store.viewer(this.event, session);
     this.audienceChanged();
     return peer;
   }
 
-  snapshot() {
+  snapshot(peer) {
     return {
+      you: peer.id,
       rtpCapabilities: this.router.rtpCapabilities,
-      cameras: this.cameras.map((c) => ({ id: c.id, name: c.name })),
+      cameras: this.cameras.map(describe),
       comments: this.event.comments,
       viewers: this.viewers.length,
     };
@@ -156,7 +176,7 @@ const actions = {
       peer.producers.set(kind, producer);
       // El cliente publica primero el audio: al anunciar el video, la cámara está completa.
       if (kind === 'video') {
-        room.broadcast('cameraJoined', { id: peer.id, name: peer.name });
+        room.broadcast('cameraJoined', describe(peer));
         room.audienceChanged();
       }
       return { id: producer.id };
@@ -174,12 +194,11 @@ const actions = {
       const result = [];
       for (const producer of camera.producers.values()) {
         if (!room.router.canConsume({ producerId: producer.id, rtpCapabilities })) continue;
-        const isMain = peer.mainId === cameraId;
         const consumer = await transport.consume({
           producerId: producer.id,
           rtpCapabilities,
           paused: true,
-          ...(producer.kind === 'video' && { preferredLayers: isMain ? HIGH : LOW }),
+          ...(producer.kind === 'video' && { preferredLayers: LOW }),
         });
         const entry = { consumer, cameraId, ready: false };
         peer.consumers.set(consumer.id, entry);
@@ -199,30 +218,46 @@ const actions = {
       for (const entry of peer.consumers.values()) {
         if (entry.cameraId !== cameraId) continue;
         entry.ready = true;
-        const isMain = peer.mainId === cameraId;
-        // Pudo cambiar de cámara mientras se preparaba esta.
-        if (entry.consumer.kind === 'video') await entry.consumer.setPreferredLayers(isMain ? HIGH : LOW);
-        if (entry.consumer.kind === 'video' || isMain) await entry.consumer.resume();
+        await peer.tune(entry);
       }
     },
   },
 
-  // Elige la cámara principal: esa va en alta y con audio, el resto en miniatura.
+  // La cámara principal va en alta; sus vecinas, en media y con sonido para el
+  // fundido; el resto, en miniatura. Solo cuenta como cambio cuando se detiene.
   setMain: {
-    async run(room, peer, { cameraId, manual }) {
+    async run(room, peer, { cameraId, nearby, settled, manual }) {
       if (peer.role === 'camera') throw new Error('No permitido');
       if (room.peers.get(cameraId)?.role !== 'camera') throw new Error('La cámara ya no está');
-      if (manual === true && peer.role === 'viewer' && peer.mainId !== cameraId) {
-        room.store.viewer(room.event, peer.session).switches++;
+      if (settled === true) {
+        if (manual === true && peer.role === 'viewer' && peer.restId !== cameraId) {
+          room.store.viewer(room.event, peer.session).switches++;
+        }
+        peer.restId = cameraId;
       }
       peer.mainId = cameraId;
-      await Promise.all(
-        [...peer.consumers.values()].map(({ consumer, cameraId: owner, ready }) => {
-          const isMain = owner === cameraId;
-          if (consumer.kind === 'video') return consumer.setPreferredLayers(isMain ? HIGH : LOW);
-          return isMain && ready ? consumer.resume() : consumer.pause();
-        }),
-      );
+      peer.nearby = new Set(Array.isArray(nearby) ? nearby.slice(0, 4) : []);
+      await Promise.all([...peer.consumers.values()].map((entry) => peer.tune(entry)));
+    },
+  },
+
+  // Cada cámara informa su retraso; los espectadores lo usan para igualarlas.
+  reportDelay: {
+    role: 'camera',
+    async run(room, peer, { ms }) {
+      if (!Number.isFinite(ms) || ms < 0) throw new Error('Retraso no válido');
+      peer.delay = Math.round(Math.min(ms, 1000));
+      room.broadcast('cameraDelay', { id: peer.id, delay: peer.delay });
+    },
+  },
+
+  moveCamera: {
+    role: 'host',
+    async run(room, peer, { id, pos }) {
+      const camera = room.peers.get(id);
+      if (camera?.role !== 'camera') throw new Error('La cámara ya no está');
+      camera.pos = parseSpot(pos);
+      room.broadcast('cameraMoved', { id, pos: camera.pos });
     },
   },
 

@@ -27,6 +27,13 @@ function parseLocation(location) {
   return { lat: Math.round(lat * 1000) / 1000, lng: Math.round(lng * 1000) / 1000 };
 }
 
+/** Lugar en el plano del evento: la acción en (0, 0) y los bordes en ±1. */
+export function parseSpot(pos) {
+  if (!Number.isFinite(pos?.x) || !Number.isFinite(pos?.y)) throw new Error('Falta marcar el lugar en el plano');
+  const side = (v) => Math.round(Math.min(1, Math.max(-1, v)) * 1000) / 1000;
+  return { x: side(pos.x), y: side(pos.y) };
+}
+
 export class Store {
   constructor(file, { ttl = DAY, maxEvents = 500 } = {}) {
     this.file = file;
@@ -51,6 +58,7 @@ export class Store {
       name,
       topic: TOPICS.includes(input.topic) ? input.topic : 'otro',
       place: cleanText(input.place, 80),
+      front: cleanText(input.front, 40) || 'Norte', // qué hay arriba en el plano
       location: parseLocation(input.location),
       createdAt: Date.now(),
       endedAt: null,

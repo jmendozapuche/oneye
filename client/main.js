@@ -56,6 +56,7 @@ function newPage() {
   const name = h('input', { required: true, maxLength: 80, placeholder: 'Ej.: Final del torneo de barrio' });
   const topic = h('select', TOPICS.map((t) => h('option', { value: t }, capital(t))));
   const place = h('input', { maxLength: 80, placeholder: 'Ej.: Cancha Los Pinos' });
+  const front = h('input', { maxLength: 40, placeholder: 'Ej.: El escenario, el marcador' });
   const near = h('button', {
     type: 'button',
     onclick: async () => {
@@ -72,13 +73,15 @@ function newPage() {
         try {
           const made = await api('/events', {
             method: 'POST',
-            body: JSON.stringify({ name: name.value, topic: topic.value, place: place.value, location: spot }),
+            body: JSON.stringify({ name: name.value, topic: topic.value, place: place.value, front: front.value, location: spot }),
           });
           location.href = `/e/${made.id}/panel#${made.hostKey}`;
         } catch (err) { error.textContent = err.message; submit.disabled = false; }
       },
     },
     h('label', 'Nombre', name), h('label', 'Tema', topic), h('label', 'Lugar (opcional)', place),
+    h('label', 'Punto de referencia (opcional)', front,
+      h('span.muted', 'Algo que todos vean. Quedará arriba en el plano donde cada cámara marca su lugar. Si lo dejas vacío, será el norte.')),
     h('div', near, h('p.muted', 'Será pública, con precisión de unos 100 metros. Sirve para que te encuentren quienes están cerca.')),
     error, submit));
 }
@@ -100,9 +103,9 @@ function banner(event) {
 
 function viewerPage(event) {
   const { note, status } = banner(event);
-  const room = watchRoom({ eventId: event.id, role: 'viewer', onStatus: status });
+  const room = watchRoom({ event, role: 'viewer', onStatus: status });
   return h('main.wide', h('div.row.between', h('h1', event.name), h('p.muted', room.count)), note,
-    h('div.split', room.player, room.chat));
+    h('div.split', room.player, h('div.side', room.plan, room.chat)));
 }
 
 function shareBox(title, hint, url, qr) {
@@ -150,7 +153,7 @@ async function hostPage(event) {
   const results = h('section', h('h2', 'Resultados'), h('p.muted', 'Los minutos se suman cuando cada persona sale.'), stats);
   if (event.endedAt) return h('main', h('h1', event.name), h('p.notice', 'Este evento terminó.'), results);
 
-  const room = watchRoom({ eventId: event.id, role: 'host', key, onStatus: status });
+  const room = watchRoom({ event, role: 'host', key, onStatus: status });
   const end = h('button.danger', {
     type: 'button',
     onclick: () => confirm('¿Terminar el evento para todos? No se puede deshacer.')
@@ -161,7 +164,8 @@ async function hostPage(event) {
     h('p.muted', 'Guarda la dirección de esta página: es la única forma de volver al panel. No la compartas.'),
     h('div.split',
       h('div', room.player, results),
-      h('div', shareBox('Para las cámaras', 'Quien escanee este código podrá transmitir.', `${location.origin}/e/${event.id}/camara#${camKey}`, true),
+      h('div.side', shareBox('Para las cámaras', 'Quien escanee este código podrá transmitir.', `${location.origin}/e/${event.id}/camara#${camKey}`, true),
+        room.plan,
         shareBox('Para el público', 'Con este enlace solo se puede mirar y comentar.', `${location.origin}/e/${event.id}`),
         room.chat)));
 }

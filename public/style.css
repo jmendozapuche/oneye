@@ -49,12 +49,18 @@ button:disabled { opacity: .55; cursor: default; }
 .split > * { min-width: 0; }
 .stage { position: relative; aspect-ratio: 16 / 9; max-height: 72vh; width: 100%; background: #000; border-radius: 10px; overflow: hidden; }
 .stage video { width: 100%; height: 100%; object-fit: contain; display: block; }
-.stage-empty { position: absolute; inset: 0; display: grid; place-content: center; text-align: center; padding: 24px; margin: 0; color: var(--muted); }
-.stage-bar { position: absolute; inset: auto 0 0; display: none; justify-content: space-between; align-items: center; gap: 12px; padding: 10px; }
+.screen { position: absolute; inset: 0; isolation: isolate; touch-action: none; cursor: grab; }
+.screen:active { cursor: grabbing; }
+.screen video { position: absolute; inset: 0; opacity: 0; will-change: transform, opacity; pointer-events: none; }
+.screen .inset { --edge: #0000, #000 14%, #000 86%, #0000; -webkit-mask: linear-gradient(90deg, var(--edge)), linear-gradient(var(--edge)); -webkit-mask-composite: source-in; mask: linear-gradient(90deg, var(--edge)) intersect, linear-gradient(var(--edge)); }
+.zoom { display: grid; grid-template-columns: auto 1fr; align-items: center; gap: 12px; font-weight: 600; padding: 4px 4px 0; }
+input[type=range] { padding: 0; border: 0; background: none; accent-color: var(--accent); }
+.stage-empty { pointer-events: none; position: absolute; inset: 0; display: grid; place-content: center; text-align: center; padding: 24px; margin: 0; color: var(--muted); }
+.stage-bar { pointer-events: none; position: absolute; inset: auto 0 0; display: none; justify-content: space-between; align-items: center; gap: 12px; padding: 10px; }
 .stage.live .stage-bar { display: flex; }
 .stage.live .stage-empty { display: none; }
 .main-name { background: #000b; border-radius: 6px; padding: 4px 10px; font-weight: 600; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.sound { background: #000b; white-space: nowrap; }
+.sound { pointer-events: auto; background: #000b; white-space: nowrap; }
 .self { margin-bottom: 12px; }
 .self:not(.live) .onair { display: none; }
 .onair { position: absolute; top: 10px; left: 10px; background: #c52a1c; border-radius: 6px; padding: 2px 10px; font-weight: 700; }
@@ -66,6 +72,18 @@ button:disabled { opacity: .55; cursor: default; }
 .pick[aria-pressed=true] { border-color: var(--accent); background: var(--accent); color: #16181d; }
 .remove { width: 100%; margin-top: 6px; }
 
+.side { display: grid; gap: 24px; align-content: start; }
+.where p { font-size: .9rem; }
+.plan svg { display: block; width: 100%; max-width: 340px; touch-action: manipulation; border-radius: 10px; }
+.plan .editable { touch-action: none; }
+.plan text { font-size: .095px; fill: var(--text); text-anchor: middle; pointer-events: none; user-select: none; }
+.ground { fill: var(--panel); stroke: var(--line); stroke-width: .01; }
+.action { fill: #3b404b; }
+.plan .front { font-weight: 700; }
+.eye { fill: #ffffff26; pointer-events: none; }
+.cam { cursor: pointer; }
+.cam circle { fill: var(--muted); stroke: var(--bg); stroke-width: .02; }
+.cam.on circle { fill: var(--accent); }
 .chat { display: flex; flex-direction: column; gap: 8px; }
 .comments { list-style: none; margin: 0; padding: 0; height: 260px; overflow-y: auto; }
 .comments li { padding: 5px 0; overflow-wrap: anywhere; }
@@ -74,7 +92,6 @@ button:disabled { opacity: .55; cursor: default; }
 .say input:first-child { grid-column: 1 / -1; }
 input { min-width: 0; width: 100%; }
 .row input { flex: 1; width: 0; }
-.share { margin-bottom: 24px; }
 .share canvas { display: block; width: 240px; max-width: 100%; border-radius: 8px; margin-top: 12px; }
 .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 14px; margin: 0; }
 .stats dt { color: var(--muted); font-size: .875rem; }
@@ -82,5 +99,5 @@ input { min-width: 0; width: 100%; }
 
 @media (min-width: 900px) {
   .split { grid-template-columns: minmax(0, 1fr) 340px; }
-  .comments { height: 420px; }
+  .comments { height: 300px; }
 }

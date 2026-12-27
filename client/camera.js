@@ -1,5 +1,6 @@
 // Modo reportero: el teléfono transmite al evento.
 import { Link } from './link.js';
+import { createPlan } from './plan.js';
 import { h } from './dom.js';
 
 const LAYERS = [
@@ -22,6 +23,15 @@ export function cameraPage(event, key) {
   let facing = 'environment';
   let producers = {};
   let wakeLock = null;
+  let pos = null;
+  let delayTimer = null;
+
+  const plan = createPlan({ front: event.front, label: 'Marca tu lugar en el plano', onPlace: mark });
+  function mark(next) {
+    pos = next;
+    plan.set('me', pos, 'Tú');
+    plan.look('me', pos);
+  }
 
   const preview = h('video', { autoplay: true, playsInline: true, muted: true });
   const status = h('p.status', { role: 'status' }, '');
@@ -32,6 +42,9 @@ export function cameraPage(event, key) {
   const go = h('button.primary', 'Transmitir en vivo');
   const form = h('form.stack', { onsubmit: start },
     h('label', 'Nombre de tu cámara', name),
+    h('div', h('b', 'Toca el plano donde estás'),
+      h('p.muted', `La acción está en el centro y arriba queda: ${event.front}. Si estás más cerca, marca más cerca.`), plan.node),
+    h('p.muted', 'Usa el teléfono en horizontal y apunta a la acción.'),
     h('label.check', h('input', { type: 'checkbox', required: true }),
       h('span', 'Entiendo que cualquiera con el enlace del evento verá y oirá lo que transmita, y tengo permiso para grabar aquí.')),
     go);
@@ -44,6 +57,7 @@ export function cameraPage(event, key) {
 
   async function start(e) {
     e.preventDefault();
+    if (!pos) { status.textContent = 'Primero toca el plano para marcar dónde estás.'; plan.node.scrollIntoView({ block: 'center' }); return; }
     go.disabled = true;
     status.textContent = 'Abriendo la cámara…';
     try {
@@ -59,8 +73,9 @@ export function cameraPage(event, key) {
     form.hidden = true;
     controls.hidden = false;
     keepAwake();
-    link = new Link({ eventId: event.id, role: 'camera', key, name: name.value }, {
-      async joined() {
+    link = new Link({ eventId: event.id, role: 'camera', key, name: name.value, pos }, {
+      async joined(snapshot) {
+        me = snapshot.you;
         const transport = await link.createTransport('send');
         // stopTracks: false, para poder reusar la cámara al reconectar.
         const [audio] = stream.getAudioTracks();
@@ -68,6 +83,7 @@ export function cameraPage(event, key) {
         producers = {};
         producers.audio = await transport.produce({ track: audio, stopTracks: false, disableTrackOnPause: false, zeroRtpOnPause: false });
         producers.video = await transport.produce({ track: video, stopTracks: false, encodings: LAYERS, codecOptions: { videoGoogleStartBitrate: 600 } });
+        reportDelay();
       },
       status(state, detail) {
         stage.classList.toggle('live', state === 'online');
@@ -77,11 +93,31 @@ export function cameraPage(event, key) {
         if (state === 'refused') stop(detail);
         if (state === 'over') stop(ending ?? 'El evento terminó.');
       },
+      // El organizador corrigió el lugar: se recuerda por si hay que reconectar.
+      cameraMoved({ id, pos: fixed }) { if (id === me) { mark(fixed); link.join.pos = fixed; } },
       removed() { ending = 'El organizador retiró tu cámara.'; },
       ended({ reason }) { ending = reason; },
     });
   }
   let ending = null;
+  let me = null;
+
+  /** Cuánto tarda este teléfono en llegar al servidor: la mitad de la ida y vuelta. */
+  function reportDelay() {
+    clearInterval(delayTimer);
+    let sent = -100;
+    const measure = async () => {
+      if (!link?.transport) return;
+      const stats = [...(await link.transport.getStats()).values()];
+      const seconds = stats.find((s) => s.type === 'candidate-pair' && s.nominated && s.currentRoundTripTime != null)?.currentRoundTripTime;
+      const ms = (seconds * 1000) / 2;
+      // Solo cambios que se noten: cada aviso reajusta a todos los espectadores.
+      if (!(Math.abs(ms - sent) > 25)) return;
+      sent = ms;
+      await link?.request('reportDelay', { ms });
+    };
+    delayTimer = setInterval(() => measure().catch(() => {}), 3000);
+  }
 
   function watchTrack() {
     stream.getVideoTracks()[0].onended = () => stop('La cámara se cerró. Vuelve a transmitir para seguir.');
@@ -128,6 +164,7 @@ export function cameraPage(event, key) {
   });
 
   function stop(message) {
+    clearInterval(delayTimer);
     link?.close();
     link = null;
     stream?.getTracks().forEach((t) => { t.onended = null; t.stop(); });

@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 import WebSocket from 'ws';
 import { start } from '../server/index.js';
-import { Store } from '../server/store.js';
+import { Store, parseSpot } from '../server/store.js';
 
 let app, base;
 const dataFile = join(mkdtempSync(join(tmpdir(), 'oneye-')), 'events.json');
@@ -38,6 +38,7 @@ async function connect(data) {
   });
   return { ws, call, joined: await call('join', data) };
 }
+const pos = { x: 0, y: 1 };
 const session = (n) => String(n).padStart(16, 's');
 
 test('la API pública no filtra las claves', async () => {
@@ -66,22 +67,24 @@ test('roles, claves y límites', async () => {
   assert.match(bad.joined.error, /enlace de cámara/);
   assert.equal((await bad.call('comment', { text: 'hola' })).ok, false);
 
-  const cam = await connect({ eventId, role: 'camera', key: body.camKey, session: session(2) });
+  const lost = await connect({ eventId, role: 'camera', key: body.camKey, session: session(9) });
+  assert.match(lost.joined.error, /lugar en el plano/);
+  const cam = await connect({ eventId, role: 'camera', key: body.camKey, session: session(2), pos });
   assert.ok(cam.joined.ok);
-  const second = await connect({ eventId, role: 'camera', key: body.camKey, session: session(3) });
+  const second = await connect({ eventId, role: 'camera', key: body.camKey, session: session(3), pos });
   assert.match(second.joined.error, /máximo de cámaras/);
 
   const viewer = await connect({ eventId, role: 'viewer', session: session(4) });
-  for (const method of ['endEvent', 'removeCamera', 'deleteComment', 'produce']) {
+  for (const method of ['endEvent', 'removeCamera', 'deleteComment', 'produce', 'moveCamera', 'reportDelay']) {
     assert.equal((await viewer.call(method, {})).error, 'No permitido', method);
   }
   assert.ok((await viewer.call('comment', { author: 'Ana', text: 'hola' })).ok);
   assert.match((await viewer.call('comment', { text: 'otra' })).error, /Espera/);
 
   // La misma sesión reemplaza a la anterior y no consume otro cupo.
-  const again = await connect({ eventId, role: 'camera', key: body.camKey, session: session(2) });
+  const again = await connect({ eventId, role: 'camera', key: body.camKey, session: session(2), pos });
   assert.ok(again.joined.ok);
-  for (const c of [bad, cam, second, viewer, again]) c.ws.close();
+  for (const c of [bad, lost, cam, second, viewer, again]) c.ws.close();
 });
 
 test('las métricas ignoran a quien nunca tuvo opción de cambiar', () => {
@@ -104,4 +107,9 @@ test('los eventos sobreviven a un reinicio y vencen', async () => {
   assert.equal(copy.get(body.id).camKey, body.camKey);
   assert.ok(copy.prune(Date.now() + 25 * 60 * 60 * 1000).includes(body.id));
   assert.equal(copy.get(body.id), undefined);
+});
+
+test('el lugar en el plano se valida y se recorta', () => {
+  assert.deepEqual(parseSpot({ x: 0.12345, y: 7 }), { x: 0.123, y: 1 });
+  for (const bad of [null, {}, { x: '1', y: 0 }, { x: NaN, y: 0 }]) assert.throws(() => parseSpot(bad));
 });
