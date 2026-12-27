@@ -1,0 +1,23 @@
+services:
+  oneye:
+    build: .
+    restart: unless-stopped
+    environment:
+      ANNOUNCED_IP: ${ANNOUNCED_IP:?Falta la IP pública del servidor en .env}
+    ports:
+      - "44444:44444/udp"
+      - "44444:44444/tcp"
+    volumes:
+      - data:/app/data
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    command: caddy reverse-proxy --from ${DOMAIN:?Falta el dominio en .env} --to oneye:3000
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - caddy:/data
+volumes:
+  data:
+  caddy:
