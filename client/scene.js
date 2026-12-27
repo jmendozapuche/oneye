@@ -25,13 +25,13 @@ function largestGap(angles) {
 // Un anillo se puede recorrer en círculo si no tiene un hueco demasiado grande.
 const isClosed = (cams) => cams.length > 2 && largestGap(cams.map((c) => c.a)).size <= TAU * 0.42;
 
-/** Entre qué dos cámaras del anillo cae el ángulo, y a qué distancia queda si está fuera. */
+/** Entre qué dos cámaras del anillo cae el ángulo; si queda fuera, la del extremo más próximo. */
 function locate(ring, angle) {
   const { cams, closed } = ring;
   const x = mod(angle);
   const at = cams.findLastIndex((c) => c.a <= x + 1e-9);
   const between = (from, to, gap, offset) => ({
-    from, to, gap, out: 0,
+    from, to, gap,
     // Zona quieta junto a cada cámara: ahí se ve un solo video, sin mezcla.
     t: ease(clamp((offset / gap - 0.12) / 0.76)),
   });
@@ -43,7 +43,7 @@ function locate(ring, angle) {
   const last = cams.at(-1);
   if (closed) return between(last, first, first.a + TAU - last.a, mod(x - last.a));
   const end = apart(x, first.a) < apart(x, last.a) ? first : last;
-  return { from: end, to: end, gap: 0.6, out: apart(x, end.a), t: 0 };
+  return { from: end, to: end, gap: 0.6, t: 0 };
 }
 
 export function buildScene(list) {
@@ -94,8 +94,7 @@ export function sample(scene, angle, zoom) {
     near = locate(scene.near, angle);
     ratio = clamp(mix(far.from.d, far.to.d, far.t) / mix(near.from.d, near.to.d, near.t), 1.5, 4);
     const begin = Math.max(1.05, ratio * 0.55);
-    const reach = 1 - ease(clamp((near.out - 0.8) / 0.6));
-    blend = reach * ease(clamp((zoom - begin) / (ratio - begin)));
+    blend = ease(clamp((zoom - begin) / (ratio - begin)));
   }
   const videos = [];
   // Dos vecinos: uno sale por un lado mientras el otro entra y se funde encima.
@@ -137,6 +136,13 @@ export function rest(scene, angle, zoom) {
   const after = sample(scene, view.angle, zoom).blend;
   const settled = isNear ? after > 0.996 : after < 0.004;
   return { id: closest.id, angle: view.angle, zoom: settled ? zoom : view.zoom };
+}
+
+/** La cámara de al lado en pantalla: 1 = hacia la derecha, -1 = hacia la izquierda. */
+export function nextTo(scene, id, side) {
+  const { cams, closed } = ringOf(scene, id);
+  const i = cams.findIndex((c) => c.id === id) - side;
+  return (closed ? cams[(i + cams.length) % cams.length] : cams[i])?.id;
 }
 
 /** Cámaras que podrían verse enseguida: conviene tenerlas en buena calidad. */

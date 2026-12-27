@@ -51,9 +51,9 @@ export async function start({
 
   const publicView = async (event) => {
     const room = await rooms.get(event.id);
-    const { id, name, topic, place, front = 'Norte', location, createdAt, endedAt } = event;
+    const { id, name, topic, place, location, createdAt, endedAt } = event;
     return {
-      id, name, topic, place, front, location, createdAt, endedAt,
+      id, name, topic, place, location, createdAt, endedAt,
       cameras: endedAt ? 0 : (room?.cameras.length ?? 0),
       viewers: endedAt ? 0 : (room?.viewers.length ?? 0),
     };

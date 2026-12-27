@@ -51,18 +51,17 @@ async function open(path, viewport = { width: 1280, height: 860 }) {
 }
 const phone = { width: 390, height: 844 };
 
-async function camera(url, name, [x, y]) {
+/** alpha: giro de la brújula; el teléfono está en vertical. null = sin brújula. */
+async function camera(url, name, alpha, where = 'Lejos') {
   const page = await open(url, phone);
-  await page.getByLabel('Nombre de tu cámara').fill(name);
-  await page.getByRole('checkbox').check();
-  await page.getByRole('button', { name: 'Transmitir en vivo' }).click();
-  await page.getByText('Primero toca el plano').waitFor();
-  const plan = page.locator('.plan svg');
-  const { width } = await plan.boundingBox();
-  const at = (v) => ((v + 1.15) / 2.3) * width;
-  await plan.click({ position: { x: at(x), y: at(y) } });
-  await page.getByRole('button', { name: 'Transmitir en vivo' }).click();
-  await page.getByText('Estás en vivo').waitFor();
+  await page.getByLabel('Tu nombre').fill(name);
+  if (alpha != null) {
+    await page.evaluate((a) => setInterval(() => dispatchEvent(
+      new DeviceOrientationEvent('deviceorientationabsolute', { alpha: window.turnTo ?? a, beta: 90, gamma: 0, absolute: true })), 50), alpha);
+  }
+  if (shots) await page.screenshot({ path: `${shots}/form.png` });
+  await page.getByRole('button', { name: where }).click();
+  await page.locator('.self.live').waitFor();
   return page;
 }
 
@@ -80,18 +79,18 @@ async function playing(page, selector) {
 test('crear, transmitir, mirar, cambiar, comentar, moderar y terminar', async () => {
   const host = await open('/nuevo');
   await host.getByLabel('Nombre').fill('Final del torneo de barrio');
-  await host.getByLabel('Lugar (opcional)').fill('Cancha Los Pinos');
+  if (shots) await host.screenshot({ path: `${shots}/crear.png` });
   await host.getByRole('button', { name: 'Crear evento' }).click();
   await host.waitForURL(/panel#/);
-  const camUrl = (await host.getByLabel('Para las cámaras').inputValue()).replace(base, '');
-  const viewUrl = (await host.getByLabel('Para el público').inputValue()).replace(base, '');
+  const camUrl = (await host.getByRole('button', { name: 'Invitar cámaras' }).getAttribute('data-url')).replace(base, '');
+  const viewUrl = (await host.getByRole('button', { name: 'Invitar público' }).getAttribute('data-url')).replace(base, '');
 
   const viewer = await open(viewUrl);
-  await viewer.getByText('Todavía no hay cámaras').waitFor();
+  await viewer.getByText('Esperando a la primera cámara').waitFor();
 
-  const north = await camera(camUrl, 'Tribuna norte', [0.3, 0.9]);
+  const north = await camera(camUrl, 'Tribuna norte', 20);
   await playing(viewer, '.stage video.main');
-  const bench = await camera(camUrl, 'Banca', [-0.7, 0.6]);
+  const bench = await camera(camUrl, 'Banca', 310);
   await playing(viewer, '.tile:nth-child(2) video');
 
   await viewer.getByRole('button', { name: 'Ver Banca' }).click();
@@ -109,10 +108,11 @@ test('crear, transmitir, mirar, cambiar, comentar, moderar y terminar', async ()
   await viewer.getByLabel('Comentario', { exact: true }).fill('<b>¡Golazo!</b>');
   await viewer.getByRole('button', { name: 'Enviar' }).click();
   await host.locator('.comments li', { hasText: '<b>¡Golazo!</b>' }).waitFor();
+  await host.getByText('Resultados').click();
   await host.getByText('100 % (1 de 1)').waitFor();
 
   // Girar la cámara no corta la transmisión.
-  await bench.getByRole('button', { name: 'Girar cámara' }).click();
+  await bench.getByRole('button', { name: 'Girar' }).click();
   await playing(viewer, '.stage video.main');
 
   if (shots) {
@@ -134,9 +134,10 @@ test('crear, transmitir, mirar, cambiar, comentar, moderar y terminar', async ()
   await viewer.locator('.comments li').waitFor({ state: 'detached' });
 
   // Un teléfono cercano: con zoom se llega a él, y arrastrando se gira.
-  const pitch = await camera(camUrl, 'Cancha', [-0.2, 0.3]);
+  const pitch = await camera(camUrl, 'Cancha', 325, 'Cerca');
   await playing(viewer, '.tile:nth-child(3) video');
   const main = (name) => viewer.waitForFunction((n) => document.querySelector('.main-name').textContent === n, name);
+  // La brújula lo puso entre las dos, del lado correcto y cerca de la acción.
   await main('Banca'); // que entre otra cámara no mueve a quien mira
   const box = await viewer.locator('.screen').boundingBox();
   const [cx, cy] = [box.x + box.width / 2, box.y + box.height / 2];
@@ -160,15 +161,26 @@ test('crear, transmitir, mirar, cambiar, comentar, moderar y terminar', async ()
   await viewer.waitForFunction(() => document.querySelector('.stage video.main').videoWidth >= 640);
 
   // El organizador corrige un lugar y el teléfono lo recuerda.
+  await host.getByText('Corregir ubicación').click();
   await host.locator('.plan').scrollIntoViewIfNeeded();
+  const spot = () => host.locator('.cam', { hasText: 'Cancha' }).getAttribute('transform');
+  const before = await spot();
+  const [px, py] = before.match(/-?[\d.]+/g).map(Number);
+  assert.ok(px < -0.1 && py > 0.2, `quien apunta al noreste está al suroeste: ${before}`);
   const dot = await host.locator('.cam', { hasText: 'Cancha' }).locator('circle').boundingBox();
   await host.mouse.move(dot.x + dot.width / 2, dot.y + dot.height / 2);
   await host.mouse.down();
-  await host.mouse.move(dot.x + 60, dot.y + 60, { steps: 4 });
+  await host.mouse.move(dot.x + 40, dot.y + 10, { steps: 4 });
   await host.mouse.up();
-  const spot = () => viewer.locator('.cam', { hasText: 'Cancha' }).getAttribute('transform');
-  await viewer.waitForFunction(() => ![...document.querySelectorAll('.cam')].some((c) => /translate\(-0\.2/.test(c.getAttribute('transform'))));
   const fixed = await spot();
+  assert.notEqual(fixed, before);
+
+  // Quien se cambia de lado se reubica solo.
+  const banca = () => host.locator('.cam', { hasText: 'Banca' }).getAttribute('transform');
+  const old = await banca();
+  await bench.evaluate(() => { window.turnTo = 270; });
+  await host.waitForFunction((was) => [...document.querySelectorAll('.cam')]
+    .find((c) => c.textContent === 'Banca').getAttribute('transform') !== was, old);
 
   // Reinicio del servidor: los enlaces sirven y todos vuelven solos.
   const { port } = app;
@@ -179,10 +191,11 @@ test('crear, transmitir, mirar, cambiar, comentar, moderar y terminar', async ()
   await viewer.getByRole('button', { name: 'Ver Tribuna norte' }).waitFor();
   await viewer.locator('.main-name', { hasText: 'Tribuna norte' }).waitFor(); // conserva el ángulo elegido
   await viewer.getByRole('button', { name: 'Ver Cancha' }).waitFor();
-  assert.equal(await spot(), fixed);
+  await host.waitForFunction((want) => [...document.querySelectorAll('.cam')]
+    .find((c) => c.textContent === 'Cancha')?.getAttribute('transform') === want, fixed);
   await viewer.getByRole('button', { name: 'Ver Banca' }).click();
   await main('Banca');
-  await pitch.getByRole('button', { name: 'Dejar de transmitir' }).click();
+  await pitch.getByRole('button', { name: 'Terminar' }).click();
   await viewer.getByRole('button', { name: 'Ver Cancha' }).waitFor({ state: 'detached' });
   await playing(viewer, '.stage video.main');
 
@@ -190,7 +203,7 @@ test('crear, transmitir, mirar, cambiar, comentar, moderar y terminar', async ()
   await bench.getByText('El organizador retiró tu cámara').waitFor();
   await viewer.getByRole('button', { name: 'Ver Banca' }).waitFor({ state: 'detached' });
   await main('Tribuna norte');
-  await bench.getByRole('button', { name: 'Transmitir en vivo' }).click();
+  await bench.getByRole('button', { name: 'Lejos' }).click();
   await bench.getByText('El organizador retiró esta cámara').waitFor();
 
   await host.getByRole('button', { name: 'Terminar evento' }).click();

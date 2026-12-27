@@ -3,8 +3,8 @@
 import { Link } from './link.js';
 import { createPlan } from './plan.js';
 import { createMixer } from './sound.js';
-import { MAX_ZOOM, buildScene, clamp, limitAngle, neighbours, rest, sample, viewOf } from './scene.js';
-import { h, plural } from './dom.js';
+import { MAX_ZOOM, buildScene, clamp, limitAngle, neighbours, nextTo, rest, sample, viewOf } from './scene.js';
+import { h } from './dom.js';
 
 // Margen de reproducción común a todas las cámaras. Quien llega antes espera un poco más.
 const BASE_DELAY = 150;
@@ -19,29 +19,27 @@ export function watchRoom({ event, role, key, onStatus }) {
   let zoom = 1;
   let mainId = null;
   let chosen = null; // nombre de la cámara elegida a mano: su id cambia si reconecta
+  let wheelRest = null; // la rueda sigue girando
   let byHand = false; // hay una elección a mano aún sin contar
   let waiting = 'Conectando…';
 
-  const screen = h('div.screen');
+  const screen = h('div.screen', { tabIndex: 0, role: 'group', 'aria-label': 'Escena. Flechas para girar, más y menos para acercar o alejar.' });
+  const hint = h('p.hint', { hidden: true }, 'Desliza para girar. Pellizca para acercarte.');
   const label = h('span.main-name', '');
   const empty = h('p.stage-empty', waiting);
   const soundButton = h('button.sound', {
     type: 'button',
     onclick: () => { soundButton.textContent = mixer.toggle() ? 'Silenciar' : 'Activar sonido'; draw(); },
   }, 'Activar sonido');
-  const stage = h('div.stage', screen, empty, h('div.stage-bar', label, soundButton));
-  const slider = h('input', { type: 'range', min: 0, max: 1, step: 0.01, value: 0 });
-  const zoomRow = h('label.zoom', 'Zoom', slider);
+  const stage = h('div.stage', screen, hint, empty, h('div.stage-bar', label, soundButton));
   const wall = h('div.wall', { role: 'group', 'aria-label': 'Cámaras' });
   const count = h('span', '');
   const comments = h('ol.comments', { 'aria-live': 'polite' });
   const error = h('p.error', { role: 'alert' });
-  const plan = createPlan({
-    front: event.front,
+  const plan = isHost ? createPlan({
     label: 'Plano de las cámaras',
-    onPick: (id) => goTo(id, { manual: true }),
-    onMove: isHost ? (id, pos) => link.request('moveCamera', { id, pos }).catch(fail) : null,
-  });
+    onMove: (id, pos) => link.request('moveCamera', { id, pos }).catch(fail),
+  }) : null;
 
   // --- Dibujo ---
 
@@ -49,7 +47,7 @@ export function watchRoom({ event, role, key, onStatus }) {
   function draw() {
     for (const { video } of cameras.values()) video.shown = false;
     stage.classList.toggle('live', Boolean(scene));
-    if (!scene) { empty.textContent = waiting; plan.look(null); return; }
+    if (!scene) { empty.textContent = waiting; plan?.look(null); return; }
     current = sample(scene, angle, zoom);
     current.videos.forEach((v, order) => {
       const { video } = cameras.get(v.id);
@@ -65,13 +63,12 @@ export function watchRoom({ event, role, key, onStatus }) {
     }
     const { name } = cameras.get(current.main);
     label.textContent = zoom > 1.6 && current.blend < 0.5 ? `${name}, ampliada` : name;
-    slider.value = Math.log(zoom) / Math.log(MAX_ZOOM);
     const spot = { x: 0, y: 0 };
     for (const v of current.videos) {
       spot.x += cameras.get(v.id).pos.x * v.weight;
       spot.y += cameras.get(v.id).pos.y * v.weight;
     }
-    plan.look(current.main, spot);
+    plan?.look(current.main, spot);
     for (const [id, { tile }] of cameras) tile.querySelector('.pick').setAttribute('aria-pressed', id === current.main);
     mixer.mix(current.videos);
     if (current.main !== mainId) tell({ settled: false });
@@ -130,13 +127,28 @@ export function watchRoom({ event, role, key, onStatus }) {
     scene = buildScene([...cameras].map(([id, { pos }]) => ({ id, pos })));
     // El origen del giro cambia con las cámaras; se conserva la dirección real.
     if (scene && before) angle = limitAngle(scene, (angle + before.start - scene.start + Math.PI * 4) % (Math.PI * 2));
-    zoomRow.hidden = !scene;
+    hint.hidden = cameras.size < 2 || knowsGestures;
     if (!scene) { mainId = null; current = null; return draw(); }
-    if (pointers.size) return draw(); // a mitad de un gesto: al soltar se acomoda
+    if (pointers.size || wheelRest) return draw(); // a mitad de un gesto: al soltar se acomoda
     const favourite = [...cameras].find(([, c]) => c.name === chosen)?.[0];
     const stay = favourite ?? (cameras.has(mainId) ? mainId : null);
-    if (stay) goTo(stay, { instant: stay === mainId || !before });
+    if (stay) {
+      const view = viewOf(scene, stay, angle);
+      // Si ya se estaba mirando esa cámara, se respeta el zoom elegido.
+      const kept = sample(scene, view.angle, zoom);
+      if (before && kept.main === stay && (kept.blend < 0.004 || kept.blend > 0.996)) view.zoom = zoom;
+      flyTo({ id: stay, ...view }, { instant: stay === mainId || !before });
+    }
     else flyTo(rest(scene, angle, before ? zoom : 1), { instant: true });
+  }
+
+  let knowsGestures = localStorage.getItem('oneye.gestures') === '1';
+  /** La ayuda se muestra una sola vez, hasta el primer gesto. */
+  function learned() {
+    if (knowsGestures) return;
+    knowsGestures = true;
+    hint.hidden = true;
+    localStorage.setItem('oneye.gestures', '1');
   }
 
   const pointers = new Map();
@@ -152,6 +164,7 @@ export function watchRoom({ event, role, key, onStatus }) {
     const last = pointers.get(e.pointerId);
     if (!last || !scene) return;
     const next = { x: e.clientX, y: e.clientY };
+    learned();
     if (pointers.size === 2) {
       const was = spread();
       pointers.set(e.pointerId, next);
@@ -165,20 +178,38 @@ export function watchRoom({ event, role, key, onStatus }) {
   for (const type of ['pointerup', 'pointercancel']) {
     screen.addEventListener(type, (e) => { if (pointers.delete(e.pointerId) && !pointers.size) settle(); });
   }
-  let wheelRest;
   screen.addEventListener('wheel', (e) => {
     // Sin nada que alejar, la rueda sigue desplazando la página.
     if (!scene || (e.deltaY > 0 && zoom === 1)) return;
     e.preventDefault();
+    learned();
     cancelAnimationFrame(flight);
     setZoom(zoom * Math.exp(-e.deltaY * 0.002));
     clearTimeout(wheelRest);
-    wheelRest = setTimeout(settle, 250);
+    wheelRest = setTimeout(() => { wheelRest = null; settle(); }, 250);
   }, { passive: false });
-  slider.oninput = () => { cancelAnimationFrame(flight); setZoom(MAX_ZOOM ** slider.value); };
-  slider.onchange = settle;
+  screen.addEventListener('keydown', (e) => {
+    const turn = { ArrowRight: 1, ArrowLeft: -1 }[e.key];
+    const closer = { '+': 1, '-': -1 }[e.key];
+    if (!scene || !(turn || closer)) return;
+    e.preventDefault();
+    learned();
+    if (turn) goTo(nextTo(scene, mainId, turn), { manual: true });
+    else { setZoom(zoom * 1.6 ** closer); settle(); }
+  });
 
   // --- Cámaras ---
+
+  const upright = (video) => video.videoHeight > video.videoWidth;
+  const tallScreen = matchMedia('(orientation: portrait)');
+  /** Con videos verticales en un teléfono vertical, la escena también lo es. */
+  function shape() {
+    const all = [...cameras.values()].map((c) => c.video);
+    const tall = tallScreen.matches && all.length > 0 && all.filter(upright).length * 2 >= all.length;
+    stage.classList.toggle('tall', tall);
+    for (const video of all) video.classList.toggle('fill', upright(video) === tall);
+  }
+  tallScreen.addEventListener('change', shape);
 
   /** Iguala los retrasos: todas se muestran como la que más tarda en llegar. */
   function align() {
@@ -195,6 +226,7 @@ export function watchRoom({ event, role, key, onStatus }) {
     const stream = new MediaStream();
     const player = () => h('video', { autoplay: true, playsInline: true, muted: true, srcObject: stream });
     const video = player();
+    video.onresize = shape;
     const tileVideo = player();
     const tile = h('div.tile',
       h('button.pick', { type: 'button', 'aria-label': `Ver ${name}`, onclick: () => goTo(id, { manual: true }) }, tileVideo, h('span', name)),
@@ -207,7 +239,7 @@ export function watchRoom({ event, role, key, onStatus }) {
     cameras.set(id, camera);
     wall.append(tile);
     screen.append(video);
-    plan.set(id, pos, name);
+    plan?.set(id, pos, name);
     rebuild();
 
     try {
@@ -235,7 +267,7 @@ export function watchRoom({ event, role, key, onStatus }) {
     if (!camera) return false;
     for (const v of [camera.video, camera.tileVideo]) { v.srcObject = null; v.remove(); }
     camera.tile.remove();
-    plan.remove(id);
+    plan?.remove(id);
     mixer.remove(id);
     return cameras.delete(id);
   }
@@ -262,22 +294,24 @@ export function watchRoom({ event, role, key, onStatus }) {
   }
 
   const author = h('input', { placeholder: 'Tu nombre', maxLength: 30, value: localStorage.getItem('oneye.name') ?? '', 'aria-label': 'Tu nombre' });
-  const text = h('input', { placeholder: 'Escribe un comentario', maxLength: 300, required: true, 'aria-label': 'Comentario' });
+  author.hidden = Boolean(author.value);
+  const text = h('input', { placeholder: 'Comenta', maxLength: 300, required: true, 'aria-label': 'Comentario' });
   const form = h('form.say', {
     onsubmit: async (e) => {
       e.preventDefault();
       localStorage.setItem('oneye.name', author.value);
+      author.hidden = Boolean(author.value);
       try {
         await link.request('comment', { author: author.value, text: text.value });
         text.value = '';
       } catch (err) { fail(err); }
     },
-  }, author, text, h('button', 'Enviar'));
+  }, text, h('button', 'Enviar'), author);
 
   // --- Conexión ---
 
   const early = []; // cámaras anunciadas antes de tener el transporte listo
-  const showCount = (n) => { count.textContent = plural(n, 'persona mirando', 'personas mirando'); };
+  const showCount = (n) => { count.textContent = `${n} mirando`; };
   const link = new Link({ eventId: event.id, role, key }, {
     async joined(snapshot) {
       clear();
@@ -285,7 +319,7 @@ export function watchRoom({ event, role, key, onStatus }) {
       snapshot.comments.forEach(addComment);
       showCount(snapshot.viewers);
       await link.createTransport('recv');
-      waiting = 'Todavía no hay cámaras. En cuanto alguien transmita, lo verás aquí.';
+      waiting = 'Esperando a la primera cámara';
       draw();
       // Las que lleguen desde ahora entran por "cameraJoined"; add() ignora repetidas.
       snapshot.cameras.forEach(add);
@@ -309,7 +343,7 @@ export function watchRoom({ event, role, key, onStatus }) {
       const camera = cameras.get(id);
       if (!camera) return;
       camera.pos = pos;
-      plan.set(id, pos);
+      plan?.set(id, pos);
       rebuild();
     },
     cameraDelay({ id, delay }) {
@@ -321,14 +355,11 @@ export function watchRoom({ event, role, key, onStatus }) {
     commentDeleted: ({ id }) => document.getElementById(`c-${id}`)?.remove(),
   });
 
-  zoomRow.hidden = true;
   return {
     link,
     count,
-    player: h('div.player', stage, zoomRow, wall),
-    plan: h('section.where', h('h2', 'Plano'),
-      h('p.muted', isHost ? 'Arrastra una cámara si está mal ubicada.' : 'Desliza la imagen para girar y pellizca para acercarte. También puedes tocar una cámara.'),
-      plan.node),
-    chat: h('section.chat', h('h2', 'Comentarios'), comments, error, form),
+    player: h('div.player', stage, wall),
+    plan: plan?.node,
+    chat: h('section.chat', comments, error, form),
   };
 }

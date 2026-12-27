@@ -54,6 +54,8 @@ test('el zoom lleva a la cámara cercana; sin cercanas solo amplía', () => {
   const { angle } = viewOf(scene, '2');
   assert.equal(sample(scene, angle, 1).main, '2');
   assert.equal(sample(scene, angle, 4).main, 'A');
+  // Aunque la cercana esté en otro lado, el zoom llega a ella.
+  assert.equal(sample(scene, viewOf(scene, '4').angle, 4).main, 'B');
   const plain = buildScene(arc);
   const zoomed = sample(plain, viewOf(plain, '2').angle, 4);
   assert.equal(zoomed.main, '2');

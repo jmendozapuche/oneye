@@ -1,6 +1,6 @@
 // Una sala por evento activo: conecta cámaras y espectadores a través del SFU.
 import { randomUUID } from 'node:crypto';
-import { sameKey, cleanText, parseSpot } from './store.js';
+import { sameKey, cleanText, freeSpot, parseSpot } from './store.js';
 
 export const MEDIA_CODECS = [
   { kind: 'audio', mimeType: 'audio/opus', clockRate: 48000, channels: 2 },
@@ -70,7 +70,7 @@ export class Room {
     this.broadcast('audience', { viewers: viewers.length });
   }
 
-  join(socket, { role, key, session, name, pos } = {}) {
+  join(socket, { role, key, session, name, pos, near } = {}) {
     if (this.event.endedAt) throw new Error('Este evento ya terminó');
     if (!['viewer', 'camera', 'host'].includes(role)) throw new Error('Rol no válido');
     if (typeof session !== 'string' || !/^[\w-]{16,64}$/.test(session)) throw new Error('Sesión no válida');
@@ -78,9 +78,7 @@ export class Room {
     if (role === 'host' && !sameKey(key, this.event.hostKey)) throw new Error('El enlace del organizador no es válido');
     if (role === 'camera' && this.event.banned.includes(session)) throw new Error('El organizador retiró esta cámara');
 
-    const spot = role === 'camera' ? parseSpot(pos) : null;
-
-    // Un teléfono que reconecta reemplaza a su conexión anterior, aún sin vencer.
+        // Un teléfono que reconecta reemplaza a su conexión anterior, aún sin vencer.
     for (const old of this.peers.values()) {
       if (old.session === session && old.role === role) {
         this.leave(old);
@@ -91,8 +89,8 @@ export class Room {
     if (role === 'camera' && count >= this.limits.cameras) throw new Error('El evento ya tiene el máximo de cámaras');
     if (role === 'viewer' && count >= this.limits.viewers) throw new Error('El evento está lleno');
 
-    const peer = new Peer(socket, role, session, cleanText(name, 30) || 'Cámara');
-    peer.pos = spot;
+    const peer = new Peer(socket, role, session, cleanText(name, 30) || `Cámara ${count + 1}`);
+    if (role === 'camera') peer.pos = pos ? parseSpot(pos) : freeSpot(near, this.cameras.map((c) => c.pos));
     this.peers.set(peer.id, peer);
     if (role === 'viewer') this.store.viewer(this.event, session);
     this.audienceChanged();
@@ -251,13 +249,22 @@ const actions = {
     },
   },
 
+  // El teléfono cambió de lado.
+  place: {
+    role: 'camera',
+    async run(room, peer, { pos }) {
+      peer.pos = parseSpot(pos);
+      room.broadcast('cameraMoved', { id: peer.id, pos: peer.pos });
+    },
+  },
+
   moveCamera: {
     role: 'host',
     async run(room, peer, { id, pos }) {
       const camera = room.peers.get(id);
       if (camera?.role !== 'camera') throw new Error('La cámara ya no está');
       camera.pos = parseSpot(pos);
-      room.broadcast('cameraMoved', { id, pos: camera.pos });
+      room.broadcast('cameraMoved', { id, pos: camera.pos, byHost: true });
     },
   },
 

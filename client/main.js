@@ -13,7 +13,9 @@ function homePage() {
   let here = null;
   let topic = '';
   const list = h('ul.events');
+  const mine = h('div.row');
   const status = h('p.muted', { role: 'status' }, 'Cargando…');
+  const tools = h('div.row', { hidden: true });
   const filter = h('select', { 'aria-label': 'Tema', onchange: () => { topic = filter.value; render(); } },
     h('option', { value: '' }, 'Todos los temas'), TOPICS.map((t) => h('option', { value: t }, capital(t))));
   const near = h('button', {
@@ -25,13 +27,18 @@ function homePage() {
     },
   }, 'Ordenar por cercanía');
 
+  tools.append(filter, near);
+
   function render() {
+    tools.hidden = events.length < 4; // con pocos eventos no hay nada que filtrar
+    mine.replaceChildren(...myEvents().filter((m) => events.some((e) => e.id === m.id))
+      .map((m) => h('a.button', { href: `/e/${m.id}/panel#${m.hostKey}` }, `Tu evento: ${m.name}`)));
     const shown = events
       .filter((e) => !topic || e.topic === topic)
       .map((e) => ({ ...e, km: here && e.location ? distanceKm(here, e.location) : null }))
       .sort((a, b) => (here ? (a.km ?? Infinity) - (b.km ?? Infinity) || 0 : 0)
         || b.cameras - a.cameras || b.viewers - a.viewers || b.createdAt - a.createdAt);
-    status.textContent = shown.length ? '' : 'No hay eventos en vivo ahora mismo. Crea el primero.';
+    status.textContent = shown.length ? '' : 'No hay eventos en vivo.';
     list.replaceChildren(...shown.map((e) => h('li', h('a', { href: `/e/${e.id}` },
       h('b', e.name),
       h('span.muted', [capital(e.topic), e.place, e.km != null && (e.km < 1 ? 'a menos de 1 km' : `a ${Math.round(e.km)} km`)].filter(Boolean).join(', ')),
@@ -45,10 +52,15 @@ function homePage() {
 
   return h('main',
     h('section.hero', h('h1', 'Un evento, todas las miradas'),
-      h('p', 'Quienes están ahí transmiten con su teléfono. Tú eliges desde qué cámara mirar.'),
-      h('a.button.primary', { href: '/nuevo' }, 'Crear evento')),
-    h('div.row.between', h('h2', 'En vivo ahora'), h('div.row', filter, near)), status, list);
+      h('div.row', h('a.button.primary', { href: '/nuevo' }, 'Crear evento'), mine)),
+    h('div.row.between', h('h2', 'En vivo ahora'), tools), status, list);
 }
+
+// Los paneles creados en este navegador, para volver a ellos desde el inicio.
+function myEvents() {
+  try { return JSON.parse(localStorage.getItem('oneye.mine')) ?? []; } catch { return []; }
+}
+const remember = (event) => localStorage.setItem('oneye.mine', JSON.stringify([event, ...myEvents()].slice(0, 20)));
 
 function newPage() {
   let spot = null;
@@ -56,7 +68,6 @@ function newPage() {
   const name = h('input', { required: true, maxLength: 80, placeholder: 'Ej.: Final del torneo de barrio' });
   const topic = h('select', TOPICS.map((t) => h('option', { value: t }, capital(t))));
   const place = h('input', { maxLength: 80, placeholder: 'Ej.: Cancha Los Pinos' });
-  const front = h('input', { maxLength: 40, placeholder: 'Ej.: El escenario, el marcador' });
   const near = h('button', {
     type: 'button',
     onclick: async () => {
@@ -73,16 +84,17 @@ function newPage() {
         try {
           const made = await api('/events', {
             method: 'POST',
-            body: JSON.stringify({ name: name.value, topic: topic.value, place: place.value, front: front.value, location: spot }),
+            body: JSON.stringify({ name: name.value, topic: topic.value, place: place.value, location: spot }),
           });
+          remember({ id: made.id, name: name.value, hostKey: made.hostKey });
           location.href = `/e/${made.id}/panel#${made.hostKey}`;
         } catch (err) { error.textContent = err.message; submit.disabled = false; }
       },
     },
-    h('label', 'Nombre', name), h('label', 'Tema', topic), h('label', 'Lugar (opcional)', place),
-    h('label', 'Punto de referencia (opcional)', front,
-      h('span.muted', 'Algo que todos vean. Quedará arriba en el plano donde cada cámara marca su lugar. Si lo dejas vacío, será el norte.')),
-    h('div', near, h('p.muted', 'Será pública, con precisión de unos 100 metros. Sirve para que te encuentren quienes están cerca.')),
+    h('label', 'Nombre', name),
+    h('details', h('summary', 'Más opciones'), h('div.stack',
+      h('label', 'Tema', topic), h('label', 'Lugar', place),
+      h('div', near, h('p.muted', 'Será pública, con precisión de unos 100 metros.')))),
     error, submit));
 }
 
@@ -105,25 +117,20 @@ function viewerPage(event) {
   const { note, status } = banner(event);
   const room = watchRoom({ event, role: 'viewer', onStatus: status });
   return h('main.wide', h('div.row.between', h('h1', event.name), h('p.muted', room.count)), note,
-    h('div.split', room.player, h('div.side', room.plan, room.chat)));
+    h('div.split', room.player, room.chat));
 }
 
-function shareBox(title, hint, url, qr) {
-  const copy = h('button', {
+function shareButton(text, title, url) {
+  const button = h('button', {
     type: 'button',
     onclick: async () => {
-      try { await navigator.clipboard.writeText(url); copy.textContent = 'Copiado'; } catch { field.select(); copy.textContent = 'Cópialo a mano'; }
-      setTimeout(() => { copy.textContent = 'Copiar'; }, 2000);
+      if (navigator.share) return navigator.share({ title, url }).catch(() => {});
+      try { await navigator.clipboard.writeText(url); button.textContent = 'Enlace copiado'; } catch { prompt('Copia el enlace:', url); }
+      setTimeout(() => { button.textContent = text; }, 2000);
     },
-  }, 'Copiar');
-  const field = h('input', { readOnly: true, value: url, 'aria-label': title });
-  const box = h('section.share', h('h2', title), h('p.muted', hint), h('div.row', field, copy));
-  if (qr) {
-    const canvas = h('canvas', { role: 'img', 'aria-label': 'Código QR para entrar como cámara' });
-    QRCode.toCanvas(canvas, url, { width: 480, margin: 2 }).then(() => canvas.removeAttribute('style'));
-    box.append(canvas);
-  }
-  return box;
+  }, text);
+  button.dataset.url = url;
+  return button;
 }
 
 async function hostPage(event) {
@@ -150,7 +157,7 @@ async function hostPage(event) {
   refresh();
   setInterval(refresh, 5000);
 
-  const results = h('section', h('h2', 'Resultados'), h('p.muted', 'Los minutos se suman cuando cada persona sale.'), stats);
+  const results = h('details', { open: Boolean(event.endedAt) }, h('summary', 'Resultados'), stats);
   if (event.endedAt) return h('main', h('h1', event.name), h('p.notice', 'Este evento terminó.'), results);
 
   const room = watchRoom({ event, role: 'host', key, onStatus: status });
@@ -159,15 +166,18 @@ async function hostPage(event) {
     onclick: () => confirm('¿Terminar el evento para todos? No se puede deshacer.')
       && room.link.request('endEvent').catch(() => {}).then(refresh),
   }, 'Terminar evento');
+  const camUrl = `${location.origin}/e/${event.id}/camara#${camKey}`;
+  const qr = h('canvas', { role: 'img', 'aria-label': 'Código QR para entrar como cámara' });
+  QRCode.toCanvas(qr, camUrl, { width: 480, margin: 2 }).then(() => qr.removeAttribute('style'));
   return h('main.wide',
-    h('div.row.between', h('h1', event.name), h('div.row', h('span.muted', room.count), end)), note,
-    h('p.muted', 'Guarda la dirección de esta página: es la única forma de volver al panel. No la compartas.'),
-    h('div.split',
-      h('div', room.player, results),
-      h('div.side', shareBox('Para las cámaras', 'Quien escanee este código podrá transmitir.', `${location.origin}/e/${event.id}/camara#${camKey}`, true),
-        room.plan,
-        shareBox('Para el público', 'Con este enlace solo se puede mirar y comentar.', `${location.origin}/e/${event.id}`),
-        room.chat)));
+    h('div.row.between', h('h1', event.name), h('p.muted', room.count)), note,
+    h('div.split.host',
+      h('section.share', h('h2', 'Escanea para ser cámara'), qr,
+        h('div.row', shareButton('Invitar cámaras', `Sé cámara en ${event.name}`, camUrl),
+          shareButton('Invitar público', event.name, `${location.origin}/e/${event.id}`))),
+      h('div', room.player, room.chat,
+        h('details', h('summary', 'Corregir ubicación'), h('p.muted', 'Arrastra la cámara que esté en el lado equivocado.'), room.plan),
+        results, end)));
 }
 
 async function route() {

@@ -10,20 +10,15 @@ const s = (tag, attrs = {}, ...children) => {
 };
 const side = (v) => Math.min(1, Math.max(-1, v));
 
-/**
- * @param front   qué hay arriba en el plano
- * @param onPlace (pos) al tocar el plano, para marcar el lugar propio
- * @param onMove  (id, pos) al arrastrar una cámara
- * @param onPick  (id) al tocar una cámara
- */
-export function createPlan({ front, label, onPlace, onMove, onPick }) {
+/** onMove(id, pos): se arrastró una cámara. */
+export function createPlan({ label, onMove }) {
   const dots = s('g');
   const eye = s('path', { class: 'eye' });
-  const svg = s('svg', { viewBox: '-1.15 -1.15 2.3 2.3', role: 'group', 'aria-label': label, class: onPlace || onMove ? 'editable' : '' },
+  const svg = s('svg', { viewBox: '-1.15 -1.15 2.3 2.3', role: 'group', 'aria-label': label },
     s('rect', { x: -1.12, y: -1.12, width: 2.24, height: 2.24, rx: 0.08, class: 'ground' }),
     s('circle', { r: 0.2, class: 'action' }),
     s('text', { y: 0.03 }, 'Acción'),
-    s('text', { y: -1.01, class: 'front' }, `▲ ${front}`),
+    s('text', { y: -1.01, class: 'front' }, 'Norte'),
     eye, dots);
   const items = new Map(); // id -> { node, pos }
 
@@ -33,23 +28,6 @@ export function createPlan({ front, label, onPlace, onMove, onPick }) {
   };
   const place = (node, { x, y }) => node.setAttribute('transform', `translate(${x} ${y})`);
 
-  if (onPlace) {
-    let down = false;
-    const put = (e) => onPlace(spotOf(e));
-    svg.addEventListener('pointerdown', (e) => { down = true; svg.setPointerCapture(e.pointerId); put(e); });
-    svg.addEventListener('pointermove', (e) => down && put(e));
-    for (const type of ['pointerup', 'pointercancel']) svg.addEventListener(type, () => { down = false; });
-    // Con teclado: flechas para mover la marca.
-    svg.setAttribute('tabindex', 0);
-    svg.addEventListener('keydown', (e) => {
-      const step = { ArrowLeft: [-0.1, 0], ArrowRight: [0.1, 0], ArrowUp: [0, -0.1], ArrowDown: [0, 0.1] }[e.key];
-      if (!step) return;
-      e.preventDefault();
-      const { x, y } = items.get('me')?.pos ?? { x: 0, y: 0.8 };
-      onPlace({ x: side(x + step[0]), y: side(y + step[1]) });
-    });
-  }
-
   function set(id, pos, name) {
     let item = items.get(id);
     if (!item) {
@@ -57,14 +35,10 @@ export function createPlan({ front, label, onPlace, onMove, onPick }) {
       item = { node, pos, dragging: false };
       items.set(id, item);
       dots.append(node);
-      let moved = false;
-      if (onMove) {
-        node.addEventListener('pointerdown', (e) => { item.dragging = true; moved = false; node.setPointerCapture(e.pointerId); });
-        node.addEventListener('pointermove', (e) => { if (item.dragging) { moved = true; item.pos = spotOf(e); place(node, item.pos); } });
-        node.addEventListener('pointerup', () => { item.dragging = false; if (moved) onMove(id, item.pos); });
-        node.addEventListener('pointercancel', () => { item.dragging = false; });
-      }
-      if (onPick) node.addEventListener('click', () => !moved && onPick(id));
+      node.addEventListener('pointerdown', (e) => { item.dragging = true; node.setPointerCapture(e.pointerId); });
+      node.addEventListener('pointermove', (e) => { if (item.dragging) { item.pos = spotOf(e); item.moved = true; place(node, item.pos); } });
+      node.addEventListener('pointerup', () => { item.dragging = false; if (item.moved) onMove(id, item.pos); item.moved = false; });
+      node.addEventListener('pointercancel', () => { item.dragging = false; });
     }
     if (item.dragging) return;
     item.pos = pos;

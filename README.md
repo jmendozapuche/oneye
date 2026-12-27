@@ -8,7 +8,7 @@ Es un prototipo para responder una pregunta en un evento real: **¿la gente camb
 ## Qué hace
 
 - **Organizador:** crea el evento y recibe un QR para las cámaras y un enlace para el público. Puede retirar cámaras, borrar comentarios, terminar el evento y ver los resultados.
-- **Cámara:** escanea el QR y transmite desde el navegador, sin instalar nada. Antes marca en un plano dónde está.
+- **Cámara:** escanea el QR y transmite desde el navegador, sin instalar nada. Solo dice si está cerca o lejos; la brújula deduce de qué lado graba.
 - **Público:** desliza para girar entre las cámaras, pellizca para acercarse y comenta, sin registrarse.
 - **Inicio:** lista los eventos en vivo por tema o cercanía.
 
@@ -48,9 +48,9 @@ Desde [Cloud Shell](https://shell.cloud.google.com), con un proyecto que tenga f
 
 ### Guion para la prueba de campo
 
-1. Crea el evento y guarda la dirección del panel: es la única forma de volver a él.
+1. Crea el evento. Vuelves al panel desde el inicio, en el mismo navegador.
 2. Consigue de 5 a 10 personas en puntos distintos, con batería y datos móviles.
-3. Al crear el evento, pon un punto de referencia que todos vean (el escenario, el marcador). Pide que cada quien marque bien su lugar, use el teléfono en horizontal y apunte a la acción. Corrige en el panel las cámaras mal ubicadas.
+3. Pide a las cámaras que apunten a la acción. Si alguna queda en el lado equivocado, corrígela en el panel.
 4. Comparte el enlace del público con gente que **no** esté en el lugar.
 5. Mira "Cambian de cámara" en el panel. Solo cuenta a quienes tuvieron 2 o más cámaras a la vez.
 6. Anota los resultados ese día: los eventos se borran a las 24 horas de crearse.
@@ -72,7 +72,8 @@ El servidor (Node + [mediasoup](https://mediasoup.org)) recibe un solo envío de
 y lo reparte. Cada cámara manda tres calidades: el espectador recibe en alta la que mira, en
 media las vecinas y en miniatura el resto, y por eso el paso es inmediato. El video no se graba.
 
-**La escena.** El lugar de cada cámara da su ángulo y su distancia a la acción. Al girar, dos
+**La escena.** Si todos apuntan a la acción, la brújula de cada teléfono dice de qué lado está; sin
+brújula, el servidor le asigna un lado libre. El lugar de cada cámara da su ángulo y su distancia a la acción. Al girar, dos
 videos vecinos se desplazan y se funden. Si hay un grupo de cámaras claramente más cercano
 (1,5 veces o más), el zoom pasa a ellas; si no, solo amplía la imagen. No se generan vistas
 intermedias: a mitad de camino se ve una mezcla de dos videos reales.
@@ -80,6 +81,7 @@ intermedias: a mitad de camino se ve una mezcla de dos videos reales.
 - `server/store.js`: eventos y métricas
 - `server/room.js`: sala, permisos y reparto de video
 - `client/link.js`: conexión y reconexión
+- `client/compass.js`: de la brújula al lugar
 - `client/scene.js`: geometría del giro y el zoom
 - `client/watch.js`, `client/plan.js`, `client/sound.js`: escena, plano y mezcla de sonido
 - `client/camera.js`, `client/main.js`: demás pantallas

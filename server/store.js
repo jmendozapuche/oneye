@@ -34,6 +34,15 @@ export function parseSpot(pos) {
   return { x: side(pos.x), y: side(pos.y) };
 }
 
+/** Sin brújula: el primer hueco libre alrededor de la acción. */
+export function freeSpot(near, taken) {
+  const rad = (deg) => (deg * Math.PI) / 180;
+  const clash = (deg) => taken.some(({ x, y }) => Math.cos(Math.atan2(y, x) - rad(deg)) > Math.cos(rad(20)));
+  const angle = [90, 130, 50, 170, 10, 210, 330, 250, 290].find((deg) => !clash(deg)) ?? 90;
+  const distance = near === true ? 0.35 : 0.9;
+  return parseSpot({ x: Math.cos(rad(angle)) * distance, y: Math.sin(rad(angle)) * distance });
+}
+
 export class Store {
   constructor(file, { ttl = DAY, maxEvents = 500 } = {}) {
     this.file = file;
@@ -58,7 +67,6 @@ export class Store {
       name,
       topic: TOPICS.includes(input.topic) ? input.topic : 'otro',
       place: cleanText(input.place, 80),
-      front: cleanText(input.front, 40) || 'Norte', // qué hay arriba en el plano
       location: parseLocation(input.location),
       createdAt: Date.now(),
       endedAt: null,
