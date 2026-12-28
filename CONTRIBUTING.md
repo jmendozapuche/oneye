@@ -17,6 +17,9 @@ Para probar sin varios teléfonos, abre el enlace de cámara y el del público e
 2. Haz un fork, crea una rama y envía un pull request pequeño, con un solo tema.
 3. Añade o ajusta las pruebas y comprueba que `npm test` pase.
 
+4. Acepta el [acuerdo para contribuir](CLA.md) en el pull request. Conservas tus derechos, y permites
+   que tu aporte se incluya también en las licencias comerciales de OnEYE.
+
 Cuenta qué viste al probarlo con teléfonos reales (modelo y navegador): es lo que más ayuda.
 
 ## Servidores

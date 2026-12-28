@@ -24,6 +24,7 @@ export async function start({
   dataFile = resolve(root, process.env.DATA_FILE ?? 'data/events.json'),
   tlsCert = process.env.TLS_CERT,
   tlsKey = process.env.TLS_KEY,
+  sourceUrl = process.env.SOURCE_URL || 'https://github.com/jmendozapuche/oneye',
   createCode = process.env.CREATE_CODE || null, // si existe, hace falta para crear eventos
   limits = {
     cameras: Number(process.env.MAX_CAMERAS ?? 12),
@@ -107,6 +108,8 @@ export async function start({
     if (!sameKey(req.get('x-host-key'), event.hostKey)) return res.status(403).json({ error: 'No autorizado' });
     res.json({ camKey: event.camKey, stats: store.stats(event) });
   });
+  // La AGPL pide ofrecer el código fuente a quien usa el servicio.
+  app.get('/codigo', (req, res) => res.redirect(sourceUrl));
   app.use('/api', (req, res) => res.status(404).json({ error: 'No existe' }));
   app.use(express.static(resolve(root, 'public')));
   app.get(['/', '/nuevo', '/e/:id', '/e/:id/camara', '/e/:id/panel'], (req, res) =>

@@ -68,6 +68,7 @@ Lee [CONTRIBUTING.md](CONTRIBUTING.md). Todo se desarrolla y prueba en tu comput
 | `ANNOUNCED_IP` | IP local | Dirección a la que se conectan los navegadores |
 | `MAX_CAMERAS` / `MAX_VIEWERS` | 12 / 100 | Límites por evento |
 | `CREATE_CODE` | | Si se define, se pide para crear eventos |
+| `SOURCE_URL` | este repositorio | Código fuente que se enlaza en la página |
 | `DATA_FILE` | `data/events.json` | Eventos, comentarios y métricas |
 | `TLS_CERT` / `TLS_KEY` | | HTTPS sin Caddy |
 
@@ -105,5 +106,10 @@ intermedias: a mitad de camino se ve una mezcla de dos videos reales.
 
 ## Licencia
 
-Todavía por definir. Hasta entonces puedes leer el código y abrir issues, pero espera a que
-haya licencia antes de reutilizarlo o enviar código.
+Copyright (C) 2026 jmendozapuche y colaboradores.
+
+[AGPL-3.0](LICENSE): puedes usar, modificar y desplegar OnEYE libremente. Si ofreces una versión
+modificada, incluso solo como servicio en internet, debes dar su código fuente a quienes la usen.
+El pie de página ya enlaza al código; en tu versión, define `SOURCE_URL` con tu repositorio.
+
+Para usarlo sin esas obligaciones hay una [licencia comercial](LICENSE-COMMERCIAL.md).

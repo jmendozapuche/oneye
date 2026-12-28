@@ -109,3 +109,5 @@ input { min-width: 0; width: 100%; }
   .split.host { grid-template-columns: 300px minmax(0, 1fr); }
   .tile { flex-basis: 150px; }
 }
+footer { padding: 0 16px 24px; text-align: center; font-size: .875rem; }
+footer a { color: var(--muted); }

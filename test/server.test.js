@@ -134,3 +134,9 @@ test('con código, solo quien lo tiene crea eventos', async () => {
     assert.equal(await post('secreto'), 429);
   } finally { await locked.stop(); }
 });
+
+test('la página ofrece su código fuente', async () => {
+  const res = await fetch(`${base}/codigo`, { redirect: 'manual' });
+  assert.equal(res.status, 302);
+  assert.match(res.headers.get('location'), /^https:/);
+});
