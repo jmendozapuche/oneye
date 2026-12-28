@@ -4,6 +4,7 @@ services:
     restart: unless-stopped
     environment:
       ANNOUNCED_IP: ${ANNOUNCED_IP:?Falta la IP pública del servidor en .env}
+      CREATE_CODE: ${CREATE_CODE:-}
     ports:
       - "44444:44444/udp"
       - "44444:44444/tcp"

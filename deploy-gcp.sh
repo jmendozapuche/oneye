@@ -53,9 +53,13 @@ remote "set -e
   cloud-init status --wait >/dev/null || true
   command -v docker >/dev/null || { sudo apt-get update -q && sudo apt-get install -yq docker.io docker-compose-v2 docker-buildx; }
   cd oneye
-  printf 'DOMAIN=%s\nANNOUNCED_IP=%s\n' '$DOMAIN' '$IP' > .env
+  # El código se crea una vez y se conserva entre actualizaciones.
+  umask 077
+  [ -s ~/codigo ] || openssl rand -hex 5 > ~/codigo
+  printf 'DOMAIN=%s\nANNOUNCED_IP=%s\nCREATE_CODE=%s\n' '$DOMAIN' '$IP' \"\$(cat ~/codigo)\" > .env
   sudo docker compose up -d --build"
 
 echo
 echo "Listo. En un minuto estará en: https://$DOMAIN"
+echo "Código para crear eventos (no lo publiques): $(remote 'cat ~/codigo')"
 echo "Al terminar la prueba: ./deploy-gcp.sh borrar"

@@ -55,6 +55,10 @@ Desde [Cloud Shell](https://shell.cloud.google.com), con un proyecto que tenga f
 5. Mira "Cambian de cámara" en el panel. Solo cuenta a quienes tuvieron 2 o más cámaras a la vez.
 6. Anota los resultados ese día: los eventos se borran a las 24 horas de crearse.
 
+## Contribuir
+
+Lee [CONTRIBUTING.md](CONTRIBUTING.md). Todo se desarrolla y prueba en tu computadora, sin cuentas en la nube.
+
 ## Configuración
 
 | Variable | Por defecto | Para qué |
@@ -63,6 +67,7 @@ Desde [Cloud Shell](https://shell.cloud.google.com), con un proyecto que tenga f
 | `RTC_PORT` | 44444 | Video y audio (UDP y TCP) |
 | `ANNOUNCED_IP` | IP local | Dirección a la que se conectan los navegadores |
 | `MAX_CAMERAS` / `MAX_VIEWERS` | 12 / 100 | Límites por evento |
+| `CREATE_CODE` | | Si se define, se pide para crear eventos |
 | `DATA_FILE` | `data/events.json` | Eventos, comentarios y métricas |
 | `TLS_CERT` / `TLS_KEY` | | HTTPS sin Caddy |
 
@@ -94,6 +99,11 @@ intermedias: a mitad de camino se ve una mezcla de dos videos reales.
 - Todo corre en un solo proceso de medios. Los límites por defecto son prudentes, no medidos: falta una prueba de carga.
 - La sincronización entre cámaras es aproximada: compensa la red de cada teléfono, pero no lo que tarda en capturar y comprimir, ni los navegadores sin `jitterBufferTarget`.
 - La escena supone que todos apuntan a la acción. Si alguien apunta a otro lado o camina, el paso se nota más.
-- Cualquiera puede crear eventos, y todos aparecen en la lista pública.
+- Todos los eventos aparecen en la lista pública. Sin `CREATE_CODE`, cualquiera puede crearlos.
 - Retirar una cámara bloquea ese navegador, no a la persona: con el QR podría volver desde otro.
 - No hay cuentas, grabación, moderación automática ni canales de TV.
+
+## Licencia
+
+Todavía por definir. Hasta entonces puedes leer el código y abrir issues, pero espera a que
+haya licencia antes de reutilizarlo o enviar código.

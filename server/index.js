@@ -24,6 +24,7 @@ export async function start({
   dataFile = resolve(root, process.env.DATA_FILE ?? 'data/events.json'),
   tlsCert = process.env.TLS_CERT,
   tlsKey = process.env.TLS_KEY,
+  createCode = process.env.CREATE_CODE || null, // si existe, hace falta para crear eventos
   limits = {
     cameras: Number(process.env.MAX_CAMERAS ?? 12),
     viewers: Number(process.env.MAX_VIEWERS ?? 100),
@@ -76,7 +77,17 @@ export async function start({
     const live = [...store.events.values()].filter((e) => !e.endedAt);
     res.json(await Promise.all(live.map(publicView)));
   });
+  app.get('/api/config', (req, res) => res.json({ needsCode: Boolean(createCode) }));
+  let misses = []; // códigos fallidos en el último minuto, para frenar a quien los adivine
   app.post('/api/events', (req, res) => {
+    if (createCode) {
+      misses = misses.filter((at) => Date.now() - at < 60_000);
+      if (misses.length >= 20) return res.status(429).json({ error: 'Demasiados intentos. Espera un minuto.' });
+      if (!sameKey(req.body?.code, createCode)) {
+        misses.push(Date.now());
+        return res.status(403).json({ error: 'El código para crear eventos no es correcto' });
+      }
+    }
     let event;
     try {
       event = store.create(req.body);

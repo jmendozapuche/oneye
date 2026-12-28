@@ -119,3 +119,18 @@ test('sin brújula, cada cámara recibe un lado distinto', () => {
   assert.equal(new Set(angles).size, 9);
   assert.ok(Math.hypot(taken[0].x, taken[0].y) < 0.4 && Math.hypot(taken[1].x, taken[1].y) > 0.8);
 });
+
+test('con código, solo quien lo tiene crea eventos', async () => {
+  const locked = await start({ port: 0, rtcPort: 45003, announcedAddress: '127.0.0.1', createCode: 'secreto',
+    dataFile: join(mkdtempSync(join(tmpdir(), 'oneye-')), 'events.json') });
+  const url = `http://127.0.0.1:${locked.port}/api`;
+  const post = async (code) => (await fetch(`${url}/events`, {
+    method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name: 'x', code }),
+  })).status;
+  try {
+    assert.deepEqual(await (await fetch(`${url}/config`)).json(), { needsCode: true });
+    assert.equal(await post('secreto'), 201);
+    for (let i = 0; i < 20; i++) assert.equal(await post(i ? 'mal' : undefined), 403);
+    assert.equal(await post('secreto'), 429);
+  } finally { await locked.stop(); }
+});

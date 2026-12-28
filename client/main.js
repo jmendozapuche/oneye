@@ -62,7 +62,8 @@ function myEvents() {
 }
 const remember = (event) => localStorage.setItem('oneye.mine', JSON.stringify([event, ...myEvents()].slice(0, 20)));
 
-function newPage() {
+async function newPage() {
+  const { needsCode } = await api('/config');
   let spot = null;
   const error = h('p.error', { role: 'alert' });
   const name = h('input', { required: true, maxLength: 80, placeholder: 'Ej.: Final del torneo de barrio' });
@@ -75,6 +76,7 @@ function newPage() {
       try { spot = await locate(); near.textContent = 'Ubicación añadida'; } catch (err) { error.textContent = err.message; near.disabled = false; }
     },
   }, 'Usar mi ubicación');
+  const code = h('input', { required: true, autocomplete: 'off', autocapitalize: 'off', value: localStorage.getItem('oneye.code') ?? '' });
   const submit = h('button.primary', 'Crear evento');
   return h('main.narrow', h('h1', 'Crear evento'),
     h('form.stack', {
@@ -84,14 +86,16 @@ function newPage() {
         try {
           const made = await api('/events', {
             method: 'POST',
-            body: JSON.stringify({ name: name.value, topic: topic.value, place: place.value, location: spot }),
+            body: JSON.stringify({ code: needsCode ? code.value : undefined, name: name.value, topic: topic.value, place: place.value, location: spot }),
           });
+          if (needsCode) localStorage.setItem('oneye.code', code.value);
           remember({ id: made.id, name: name.value, hostKey: made.hostKey });
           location.href = `/e/${made.id}/panel#${made.hostKey}`;
         } catch (err) { error.textContent = err.message; submit.disabled = false; }
       },
     },
     h('label', 'Nombre', name),
+    needsCode && h('label', 'Código', code),
     h('details', h('summary', 'Más opciones'), h('div.stack',
       h('label', 'Tema', topic), h('label', 'Lugar', place),
       h('div', near, h('p.muted', 'Será pública, con precisión de unos 100 metros.')))),
