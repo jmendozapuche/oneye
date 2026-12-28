@@ -3,6 +3,10 @@
 Un evento en vivo, muchas cámaras. Los asistentes transmiten con su teléfono y cada
 espectador se mueve entre ellos como si fuera una sola escena.
 
+![Una persona desliza para girar entre las cámaras de un partido y se acerca hasta las que están junto a la cancha](docs/demo.gif)
+
+*OnEYE en funcionamiento con cinco cámaras. El partido es simulado.*
+
 Es un prototipo para responder una pregunta en un evento real: **¿la gente cambia de cámara?**
 
 ## Qué hace
